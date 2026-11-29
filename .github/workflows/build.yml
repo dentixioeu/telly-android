@@ -1,0 +1,66 @@
+name: Build Telly
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack icons and signing key
+        run: |
+          while read -r src dest; do
+            [ -z "$src" ] && continue
+            mkdir -p "$(dirname "$dest")"
+            base64 -d "$src" > "$dest"
+          done < ci/binaries.txt
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build the app
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          cp app/build/outputs/apk/release/app-release.apk telly.apk
+
+      - name: Publish download
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Telly for Android TV (latest)
+          body: "Build ${{ github.run_number }}. On your TV, open Downloader and enter the address of telly.apk below."
+          files: telly.apk
+          make_latest: true
+
+      - name: Save build log for Claude
+        if: failure()
+        shell: bash
+        run: |
+          { echo "Run ${{ github.run_number }} failed"; grep -E "^e: |error:|What went wrong|FAILURE|Could not|Unresolved|> " build.log | head -150; echo "----- tail -----"; tail -120 build.log; } > failure.log || true
+          git config user.name "telly-ci"
+          git config user.email "telly-ci@users.noreply.github.com"
+          git checkout --orphan build-log
+          git rm -rf --cached . > /dev/null
+          git add -f failure.log
+          git commit -m "Build ${{ github.run_number }} log"
+          git push -f origin build-log
