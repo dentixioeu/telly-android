@@ -140,7 +140,27 @@ data class PlexSection(val key: String, val title: String, val type: String)
 data class PlexTag(val tag: String)
 
 @Serializable
-data class PlexPart(val key: String? = null, val file: String? = null, val container: String? = null)
+data class PlexPart(
+    val id: Long? = null,
+    val key: String? = null,
+    val file: String? = null,
+    val container: String? = null,
+    @SerialName("Stream") val streams: List<PlexStream>? = null
+)
+
+/** One track inside a file. streamType 1 = video, 2 = audio, 3 = subtitles. */
+@Serializable
+data class PlexStream(
+    val id: Long? = null,
+    val streamType: Int? = null,
+    val index: Int? = null,
+    @SerialName("default") val isDefault: Boolean? = null,
+    val selected: Boolean? = null,
+    val title: String? = null,
+    val displayTitle: String? = null,
+    val extendedDisplayTitle: String? = null,
+    val languageCode: String? = null
+)
 
 @Serializable
 data class PlexMedia(

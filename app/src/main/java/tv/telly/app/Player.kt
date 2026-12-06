@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,10 @@ class PlayerController(ctx: Context, private val scope: CoroutineScope) {
     private var usingStream = false
     private var current: MediaItem? = null
     private var needsSync = false
+    private var generation = 0
+    private var currentAudio: AudioChoice? = null
+    private var audioApplied = false
+    private val audioCache = HashMap<String, AudioChoice?>()
 
     init {
         exo.addListener(object : Player.Listener {
@@ -75,6 +80,7 @@ class PlayerController(ctx: Context, private val scope: CoroutineScope) {
 
             override fun onTracksChanged(tracks: Tracks) {
                 if (usingStream) return
+                if (!audioApplied && pickMainAudio(tracks)) return
                 // If the TV can't decode this file's sound or picture (e.g. DTS audio), let Plex convert it.
                 for (type in listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)) {
                     val groups = tracks.groups.filter { it.type == type }
@@ -149,10 +155,58 @@ class PlayerController(ctx: Context, private val scope: CoroutineScope) {
         handler.postDelayed(boundary, maxOf(50L, e.end - System.currentTimeMillis()) + 50L)
     }
 
+    /**
+     * Makes sure the main sound track is playing, not a commentary. Uses what Plex told us about the file,
+     * and the track names in the file itself as a backup. Returns true if it had to switch to Plex streaming.
+     */
+    private fun pickMainAudio(tracks: Tracks): Boolean {
+        val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (audio.size < 2) return false
+        audioApplied = true
+        fun label(g: Tracks.Group): String? = if (g.length > 0) g.getTrackFormat(0).label else null
+        var target = currentAudio?.let { audio.getOrNull(it.position) }
+        if (target == null || AudioPicker.isSecondary(label(target))) {
+            val selected = audio.firstOrNull { it.isSelected }
+            target = if (selected != null && !AudioPicker.isSecondary(label(selected))) selected
+            else audio.firstOrNull { !AudioPicker.isSecondary(label(it)) }
+        }
+        val t = target ?: return false
+        if (!t.isSupported) {
+            // The TV can't decode the main track (e.g. DTS): Plex will convert it, and it now knows which one.
+            switchToStream()
+            return true
+        }
+        if (!t.isSelected) {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(t.mediaTrackGroup, 0))
+                .build()
+        }
+        return false
+    }
+
     private fun start(item: MediaItem, offsetMs: Long) {
         val s = server ?: return
         stopStream()
         current = item
+        generation += 1
+        val gen = generation
+        val isProgramme = entry?.kind is EntryKind.Programme
+        isLoading = true
+        scope.launch {
+            // Find the main sound track first (adverts only ever have one).
+            val audio = if (!isProgramme) null else if (audioCache.containsKey(item.id)) audioCache[item.id] else {
+                s.mainAudio(item.id).also { audioCache[item.id] = it }
+            }
+            if (gen != generation) return@launch
+            currentAudio = audio
+            val off = entry?.let { System.currentTimeMillis() - it.start } ?: offsetMs
+            begin(item, off, s)
+        }
+    }
+
+    private fun begin(item: MediaItem, offsetMs: Long, s: PlexServer) {
+        audioApplied = false
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
         val part = item.partKey
         if (part == null) {
             playStream(item, offsetMs)
