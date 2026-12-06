@@ -208,9 +208,16 @@ class ScheduleEngine(val channels: List<TVChannel>, library: LibraryIndex, val a
                 val progEnd = t + (item.duration * 1000).toLong()
                 out += ScheduleEntry(EntryKind.Programme(item), t, progEnd)
                 t = progEnd
-                if (useAds && t < end) {
+                if (t < end) {
                     val next = pool.item(base + consumed[seg.block])
-                    t = appendBreak(out, t, end, item.decade, next, channel.definition.seed)
+                    t = if (useAds) {
+                        appendBreak(out, t, end, item.decade, next, channel.definition.seed)
+                    } else {
+                        // No adverts: a short "coming up next" moment between programmes, like real telly.
+                        val identEnd = minOf(end, t + ANNOUNCER_MS)
+                        out += ScheduleEntry(EntryKind.Ident(next), t, identEnd)
+                        identEnd
+                    }
                 }
             }
         }
@@ -224,15 +231,20 @@ class ScheduleEngine(val channels: List<TVChannel>, library: LibraryIndex, val a
         val fiveMin = 5 * 60_000L
         val target = minOf(limit, ((from + 90_000 + fiveMin - 1) / fiveMin) * fiveMin)
         val pool = ads.pool(decade)
-        if (pool.isEmpty()) return from
+        if (pool.isEmpty()) {
+            val identEnd = minOf(limit, from + ANNOUNCER_MS)
+            out += ScheduleEntry(EntryKind.Ident(next), from, identEnd)
+            return identEnd
+        }
+        val adsEnd = target - ANNOUNCER_MS
         val rng = SplitMix64(seed xor from)
         var t = from
         val used = HashSet<String>()
         var misses = 0
-        while (target - t > 4_000 && misses < 12) {
+        while (adsEnd - t > 4_000 && misses < 12) {
             val ad = pool[rng.below(pool.size)]
             val len = (ad.duration * 1000).toLong()
-            if ((ad.id in used && used.size < pool.size) || t + len > target) { misses++; continue }
+            if ((ad.id in used && used.size < pool.size) || t + len > adsEnd) { misses++; continue }
             used += ad.id
             out += ScheduleEntry(EntryKind.Advert(ad), t, t + len)
             t += len
@@ -285,5 +297,7 @@ class ScheduleEngine(val channels: List<TVChannel>, library: LibraryIndex, val a
     companion object {
         const val DAY_START_HOUR = 6
         const val HOUR = 3_600_000L
+        /** Kept free at the end of every break for the announcer ("Coming up next…"). */
+        const val ANNOUNCER_MS = 12_000L
     }
 }

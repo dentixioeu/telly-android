@@ -172,6 +172,7 @@ class AppModel(ctx: Context, val scope: CoroutineScope) {
             channels = built.second
             engine = built.third
             server?.let { player.configure(it, built.third) }
+            player.announcerEnabled = config.announcer
             val currentId = player.channel?.id ?: config.lastChannelId
             (channels.firstOrNull { it.id == currentId } ?: channels.firstOrNull())?.let { tune(it) }
         }
@@ -230,6 +231,13 @@ class AppModel(ctx: Context, val scope: CoroutineScope) {
     }
 
     fun setAdvertSource(src: String?) = change { it.copy(advertSource = src) }
+
+    fun setAnnouncer(on: Boolean) {
+        config = config.copy(announcer = on)
+        player.announcerEnabled = on
+        if (!on) player.announcer.stop()
+        saveConfig()
+    }
 
     fun matchCount(f: ContentFilter): Pair<Int, Int> {
         val lib = library ?: return 0 to 0

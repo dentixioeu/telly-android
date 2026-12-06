@@ -97,7 +97,9 @@ data class ChannelConfig(
     val order: List<String> = emptyList(),
     /** null = find a library called Adverts automatically, "none" = off, otherwise a library key. */
     val advertSource: String? = null,
-    val lastChannelId: String? = null
+    val lastChannelId: String? = null,
+    /** The "coming up next" voice. */
+    val announcer: Boolean = true
 )
 
 object AutoChannels {

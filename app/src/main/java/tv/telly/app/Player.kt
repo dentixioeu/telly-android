@@ -37,6 +37,8 @@ class PlayerController(ctx: Context, private val scope: CoroutineScope) {
     var tuneCount by mutableIntStateOf(0)
         private set
 
+    val announcer = Announcer(ctx)
+    var announcerEnabled = true
     private var server: PlexServer? = null
     private var engine: ScheduleEngine? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -100,6 +102,8 @@ class PlayerController(ctx: Context, private val scope: CoroutineScope) {
     fun resume() { channel?.let { tune(it) } }
 
     fun stop() {
+        announcer.stop()
+        announcer.reset()
         handler.removeCallbacks(boundary)
         exo.stop()
         exo.clearMediaItems()
@@ -108,6 +112,7 @@ class PlayerController(ctx: Context, private val scope: CoroutineScope) {
 
     fun release() {
         stop()
+        announcer.shutdown()
         exo.release()
     }
 
@@ -126,8 +131,15 @@ class PlayerController(ctx: Context, private val scope: CoroutineScope) {
             else -> null
         }
         if (item != null) {
+            announcer.stop()
             start(item, now - e.start)
         } else {
+            val k = e.kind
+            if (k is EntryKind.Ident && k.next != null && announcerEnabled && e.end - now > 4_000) {
+                announcer.announce(k.next, ch, e.end)
+            } else {
+                announcer.stop()
+            }
             isLoading = false
             current = null
             exo.stop()

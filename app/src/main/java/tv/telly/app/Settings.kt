@@ -62,8 +62,11 @@ fun SettingsFlow(model: AppModel, onClose: () -> Unit) {
                     draft = ChannelDefinition.newCustom(); draftIsNew = true; go(Route.Editor)
                 }
                 row("Line-up", "${model.channels.size} channels") { go(Route.Lineup) }
-                section("Adverts")
-                row("Adverts between programmes", if (model.advertItems.isEmpty()) "Off" else "${model.advertItems.size} adverts") { go(Route.Adverts) }
+                section("Between programmes")
+                row("Adverts", if (model.advertItems.isEmpty()) "Off" else "${model.advertItems.size} adverts") { go(Route.Adverts) }
+                row("Announcer voice (\u201CComing up next…\u201D)", if (model.config.announcer) "On" else "Off", highlight = model.config.announcer, chevron = false) {
+                    model.setAnnouncer(!model.config.announcer)
+                }
                 section("Library")
                 row("Refresh from Plex", if (model.isRefreshing) "Refreshing…" else "Up to date", chevron = false) { model.refreshLibrary(false) }
                 section("Server")
